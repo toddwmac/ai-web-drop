@@ -257,7 +257,7 @@
     async function loadManifest() {
       rawManifest = {};
       try {
-        const res = await fetch("manifest.json");
+        const res = await fetch("manifest.json", { cache: "no-cache" });
         if (res.ok) {
           rawManifest = await res.json();
         }
@@ -278,6 +278,7 @@
     }
 
     function formatDate(iso) {
+      if (!iso) return null;
       const d = new Date(iso);
       if (isNaN(d)) return null;
       return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
