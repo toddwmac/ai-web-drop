@@ -194,6 +194,7 @@
 
     let rawManifest = {};
     let documents = [];
+    let siteBasePath = "/";
     let sortMode = "newest";
     try {
       const saved = localStorage.getItem("ai-web-drop-sort");
@@ -302,7 +303,7 @@
     function renderList() {
       listEl.innerHTML = "";
       sortedDocuments().forEach((doc) => {
-        const href = doc.siteBasePath + encodePath(doc.path);
+        const href = siteBasePath + encodePath(doc.path);
         const name = doc.path.split("/").pop().replace(/\.(html|pdf)$/i, "");
         const meta = metaFor(doc.path);
         const updated = formatDate(doc.lastModified || meta.lastModified);
@@ -344,6 +345,7 @@
       listEl.innerHTML = "";
 
       const repoInfo = detectGitHubPagesRepo();
+      siteBasePath = repoInfo.siteBasePath;
       await loadManifest();
 
       const repoMeta = await fetchJson("https://api.github.com/repos/" + repoInfo.owner + "/" + repoInfo.repo);
