@@ -91,6 +91,32 @@
       font-size: 1rem;
     }
 
+    .file-date {
+      margin-top: 10px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .sort-bar {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin: 0 0 32px;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .sort-bar select {
+      font: inherit;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      color: var(--ink);
+      cursor: pointer;
+    }
+
     .empty,
     .error {
       text-align: center;
@@ -144,6 +170,13 @@
     <div class="header">
       <h1>Applied AI Labs Doc Collection</h1>
       <p class="subtitle">Explore the documents and resources below</p>
+      <div class="sort-bar">
+        <label for="sortSelect">Sort:</label>
+        <select id="sortSelect">
+          <option value="newest">Newest first</option>
+          <option value="az">Name A–Z</option>
+        </select>
+      </div>
     </div>
 
     <div id="state"></div>
@@ -157,6 +190,21 @@
   <script>
     const stateEl = document.getElementById("state");
     const listEl = document.getElementById("file-list");
+    const sortSelect = document.getElementById("sortSelect");
+
+    let rawManifest = {};
+    let documents = [];
+    let sortMode = "newest";
+    try {
+      const saved = localStorage.getItem("ai-web-drop-sort");
+      if (saved === "newest" || saved === "az") sortMode = saved;
+    } catch {}
+    sortSelect.value = sortMode;
+    sortSelect.addEventListener("change", () => {
+      sortMode = sortSelect.value;
+      try { localStorage.setItem("ai-web-drop-sort", sortMode); } catch {}
+      renderList();
+    });
 
     function setState(message, type) {
       stateEl.innerHTML = "";
@@ -207,50 +255,56 @@
     }
 
     async function loadManifest() {
+      rawManifest = {};
       try {
         const res = await fetch("manifest.json");
         if (res.ok) {
-          return await res.json();
+          rawManifest = await res.json();
         }
-        return {};
       } catch {
-        return {};
+        rawManifest = {};
       }
     }
 
-    async function loadFiles() {
-      setState("Loading...");
-      listEl.innerHTML = "";
-
-      const repoInfo = detectGitHubPagesRepo();
-      const manifest = await loadManifest();
-
-      const repoMeta = await fetchJson("https://api.github.com/repos/" + repoInfo.owner + "/" + repoInfo.repo);
-      const branch = repoMeta.default_branch || "main";
-
-      const tree = await fetchJson(
-        "https://api.github.com/repos/" + repoInfo.owner + "/" + repoInfo.repo + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1"
-      );
-
-      const documents = (tree.tree || [])
-        .filter((item) => item.type === "blob")
-        .map((item) => item.path)
-        .filter((path) => path.toLowerCase().endsWith(".html") || path.toLowerCase().endsWith(".pdf"))
-        .filter((path) => path.toLowerCase() !== "index.html")
-        .filter((path) => path.toLowerCase() !== "manifest.json")
-        .sort((a, b) => a.localeCompare(b));
-
-      if (documents.length === 0) {
-        setState("No documents available yet.");
-        return;
+    function metaFor(filePath) {
+      const entry = rawManifest[filePath];
+      if (typeof entry === "string") {
+        return { description: entry, lastModified: null };
       }
+      if (entry && typeof entry === "object") {
+        return { description: entry.description || "", lastModified: entry.lastModified || null };
+      }
+      return { description: "", lastModified: null };
+    }
 
-      setState("");
+    function formatDate(iso) {
+      const d = new Date(iso);
+      if (isNaN(d)) return null;
+      return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    }
 
-      documents.forEach((filePath) => {
-        const href = repoInfo.siteBasePath + encodePath(filePath);
-        const name = filePath.split("/").pop().replace(/\.(html|pdf)$/i, "");
-        const description = manifest[filePath] || "";
+    function sortedDocuments() {
+      const list = documents.slice();
+      if (sortMode === "az") {
+        return list.sort((a, b) => a.path.localeCompare(b.path));
+      }
+      return list.sort((a, b) => {
+        const da = a.lastModified ? new Date(a.lastModified).getTime() : null;
+        const db = b.lastModified ? new Date(b.lastModified).getTime() : null;
+        if (da && db) return db - da;
+        if (da) return -1;
+        if (db) return 1;
+        return a.path.localeCompare(b.path);
+      });
+    }
+
+    function renderList() {
+      listEl.innerHTML = "";
+      sortedDocuments().forEach((doc) => {
+        const href = doc.siteBasePath + encodePath(doc.path);
+        const name = doc.path.split("/").pop().replace(/\.(html|pdf)$/i, "");
+        const meta = metaFor(doc.path);
+        const updated = formatDate(doc.lastModified || meta.lastModified);
 
         const li = document.createElement("li");
         const a = document.createElement("a");
@@ -265,16 +319,54 @@
         nameEl.textContent = name;
         a.appendChild(nameEl);
 
-        if (description) {
+        if (meta.description) {
           const descEl = document.createElement("div");
           descEl.className = "file-description";
-          descEl.textContent = description;
+          descEl.textContent = meta.description;
           a.appendChild(descEl);
+        }
+
+        if (updated) {
+          const dateEl = document.createElement("div");
+          dateEl.className = "file-date";
+          dateEl.textContent = "Updated " + updated;
+          a.appendChild(dateEl);
         }
 
         li.appendChild(a);
         listEl.appendChild(li);
       });
+    }
+
+    async function loadFiles() {
+      setState("Loading...");
+      listEl.innerHTML = "";
+
+      const repoInfo = detectGitHubPagesRepo();
+      await loadManifest();
+
+      const repoMeta = await fetchJson("https://api.github.com/repos/" + repoInfo.owner + "/" + repoInfo.repo);
+      const branch = repoMeta.default_branch || "main";
+
+      const tree = await fetchJson(
+        "https://api.github.com/repos/" + repoInfo.owner + "/" + repoInfo.repo + "/git/trees/" + encodeURIComponent(branch) + "?recursive=1"
+      );
+
+      documents = (tree.tree || [])
+        .filter((item) => item.type === "blob")
+        .map((item) => item.path)
+        .filter((path) => path.toLowerCase().endsWith(".html") || path.toLowerCase().endsWith(".pdf"))
+        .filter((path) => path.toLowerCase() !== "index.html")
+        .filter((path) => path.toLowerCase() !== "manifest.json")
+        .map((path) => ({ path, lastModified: metaFor(path).lastModified }));
+
+      if (documents.length === 0) {
+        setState("No documents available yet.");
+        return;
+      }
+
+      setState("");
+      renderList();
     }
 
     loadFiles().catch((err) => {

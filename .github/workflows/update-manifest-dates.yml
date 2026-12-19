@@ -1,0 +1,41 @@
+name: Update manifest dates
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-manifest-dates
+  cancel-in-progress: true
+
+jobs:
+  bake-dates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Bake last-commit dates into manifest.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: node scripts/update-manifest-dates.js
+
+      - name: Commit updated manifest
+        run: |
+          if git diff --quiet manifest.json; then
+            echo "No changes to manifest.json"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add manifest.json
+            git commit -m "Chore: update manifest dates [skip ci]"
+            git push
+          fi
