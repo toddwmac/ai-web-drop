@@ -158,6 +158,83 @@
       text-decoration: underline;
     }
 
+    .gate {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--bg);
+      padding: 24px;
+    }
+
+    .gate-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.12);
+      padding: 40px 36px;
+      max-width: 380px;
+      width: 100%;
+      text-align: center;
+    }
+
+    .gate-icon {
+      font-size: 2rem;
+      margin-bottom: 8px;
+    }
+
+    .gate-card h2 {
+      margin: 0 0 8px;
+      font-size: 1.3rem;
+    }
+
+    .gate-card p {
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin: 0 0 20px;
+    }
+
+    #gatePassword {
+      width: 100%;
+      padding: 12px 14px;
+      font-size: 1rem;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin-bottom: 12px;
+      text-align: center;
+      letter-spacing: 0.15em;
+      box-sizing: border-box;
+    }
+
+    #gatePassword:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-light);
+    }
+
+    #gateUnlock {
+      width: 100%;
+      padding: 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #fff;
+      background: var(--accent);
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    #gateUnlock:hover {
+      filter: brightness(1.05);
+    }
+
+    .gate-error {
+      color: #991b1b !important;
+      margin: 12px 0 0 !important;
+    }
+
     @media (max-width: 640px) {
       .wrap { padding: 40px 20px; }
       a.file-card { padding: 20px 24px; }
@@ -166,7 +243,18 @@
   </style>
 </head>
 <body>
-  <main class="wrap">
+  <div id="gate" class="gate" hidden>
+    <div class="gate-card">
+      <div class="gate-icon">🔒</div>
+      <h2>Protected Area</h2>
+      <p>Enter the password to view the document collection.</p>
+      <input id="gatePassword" type="password" placeholder="Password" autocomplete="off">
+      <button id="gateUnlock" type="button">Unlock</button>
+      <p id="gateError" class="gate-error" hidden>Incorrect password. Try again.</p>
+    </div>
+  </div>
+
+  <main class="wrap" id="content" hidden>
     <div class="header">
       <h1>Applied AI Labs Doc Collection</h1>
       <p class="subtitle">Explore the documents and resources below</p>
@@ -183,7 +271,7 @@
     <ul id="file-list"></ul>
   </main>
 
-  <footer class="footer">
+  <footer class="footer" id="footer" hidden>
     © 2026 <a href="https://www.appliedailabs.com" target="_blank" rel="noopener noreferrer">Applied AI Labs</a>
   </footer>
 
@@ -372,9 +460,48 @@
       renderList();
     }
 
-    loadFiles().catch((err) => {
-      setState("Something went wrong. Please try again.", "error");
-    });
+    // ---- Simple page gate (client-side only; not real security) ----
+    const GATE_PASSWORD = "BensonElvis";
+    const gateEl = document.getElementById("gate");
+    const contentEl = document.getElementById("content");
+    const footerEl = document.getElementById("footer");
+    const pwInput = document.getElementById("gatePassword");
+    const unlockBtn = document.getElementById("gateUnlock");
+    const gateError = document.getElementById("gateError");
+
+    function unlock() {
+      gateEl.remove();
+      contentEl.hidden = false;
+      footerEl.hidden = false;
+      loadFiles().catch(() => {
+        setState("Something went wrong. Please try again.", "error");
+      });
+    }
+
+    function attemptUnlock() {
+      if (pwInput.value === GATE_PASSWORD) {
+        try { sessionStorage.setItem("ai-web-drop-gate", "ok"); } catch {}
+        unlock();
+      } else {
+        gateError.hidden = false;
+        pwInput.value = "";
+        pwInput.focus();
+      }
+    }
+
+    let alreadyUnlocked = false;
+    try { alreadyUnlocked = sessionStorage.getItem("ai-web-drop-gate") === "ok"; } catch {}
+
+    if (alreadyUnlocked) {
+      unlock();
+    } else {
+      gateEl.hidden = false;
+      unlockBtn.addEventListener("click", attemptUnlock);
+      pwInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") attemptUnlock();
+      });
+      pwInput.focus();
+    }
   </script>
 </body>
 </html>
